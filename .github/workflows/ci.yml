@@ -1,0 +1,29 @@
+name: iOS package
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select an available iPhone simulator
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          devices = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j']))['devices']
+          phone = next(d for runtime, group in sorted(devices.items(), reverse=True) if '.iOS-' in runtime for d in group if d['name'].startswith('iPhone'))
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write('TEST_DESTINATION=platform=iOS Simulator,id=' + phone['udid'] + '\n')
+          PY
+      - name: Record toolchain
+        run: xcodebuild -version && swift --version
+      - name: Test iOS package
+        run: xcodebuild -scheme HapticFeedbackKit -destination "$TEST_DESTINATION" -derivedDataPath "$RUNNER_TEMP/HapticFeedbackKit" -resultBundlePath "$RUNNER_TEMP/HapticFeedbackKit.xcresult" CODE_SIGNING_ALLOWED=NO SWIFT_STRICT_CONCURRENCY=complete SWIFT_TREAT_WARNINGS_AS_ERRORS=YES test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: haptics-test-results
+          path: ${{ runner.temp }}/HapticFeedbackKit.xcresult
