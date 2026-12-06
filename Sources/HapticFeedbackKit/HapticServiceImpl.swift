@@ -8,7 +8,11 @@ public final class HapticServiceImpl: HapticService {
 
     public init(isEnabled: Bool = true) {
         self.isEnabled = isEnabled
+        #if canImport(UIKit)
         self.backend = UIKitHapticBackend()
+        #else
+        self.backend = NoOpHapticBackend()
+        #endif
     }
 
     init(isEnabled: Bool = true, backend: any HapticBackend) {
@@ -36,3 +40,11 @@ protocol HapticBackend: AnyObject {
     func prepare(_ event: HapticEvent)
     func play(_ event: HapticEvent)
 }
+
+#if !canImport(UIKit)
+@MainActor
+private final class NoOpHapticBackend: HapticBackend {
+    func prepare(_ event: HapticEvent) {}
+    func play(_ event: HapticEvent) {}
+}
+#endif

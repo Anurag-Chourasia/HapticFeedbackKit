@@ -1,5 +1,7 @@
 import XCTest
+#if canImport(UIKit)
 import UIKit
+#endif
 @testable import HapticFeedbackKit
 
 @MainActor
@@ -34,8 +36,13 @@ final class HapticServiceTests: XCTestCase {
         let backend = RecordingBackend()
         let service = HapticServiceImpl(backend: backend)
         service.isEnabled = false
-        let events = [.selection] + ImpactStyle.allCases.map(HapticEvent.impact) + NotificationType.allCases.map(HapticEvent.notification)
-        for event in events { service.prepare(event); service.play(event) }
+        let events = [.selection]
+            + ImpactStyle.allCases.map(HapticEvent.impact)
+            + NotificationType.allCases.map(HapticEvent.notification)
+        for event in events {
+            service.prepare(event)
+            service.play(event)
+        }
         XCTAssertTrue(backend.played.isEmpty)
         XCTAssertTrue(backend.prepared.isEmpty)
     }
@@ -50,9 +57,11 @@ final class HapticServiceTests: XCTestCase {
     func testRepeatedActionsAreNotSilentlyDeduplicated() {
         let backend = RecordingBackend()
         let service = HapticServiceImpl(backend: backend)
-        service.selection(); service.selection()
+        service.selection()
+        service.selection()
         XCTAssertEqual(backend.played, [.selection, .selection])
     }
+    #if canImport(UIKit)
     func testUIKitImpactMappings() {
         XCTAssertEqual(ImpactStyle.light.uiKitStyle, .light)
         XCTAssertEqual(ImpactStyle.medium.uiKitStyle, .medium)
@@ -65,12 +74,18 @@ final class HapticServiceTests: XCTestCase {
         XCTAssertEqual(NotificationType.warning.uiKitType, .warning)
         XCTAssertEqual(NotificationType.error.uiKitType, .error)
     }
+    #endif
     func testNoOpAndDefaultBackendAcceptAllEvents() {
         // API smoke check only: Simulator cannot establish tactile quality.
         let services: [any HapticService] = [NoOpHapticService(), HapticServiceImpl()]
-        let events = [.selection] + ImpactStyle.allCases.map(HapticEvent.impact) + NotificationType.allCases.map(HapticEvent.notification)
+        let events = [.selection]
+            + ImpactStyle.allCases.map(HapticEvent.impact)
+            + NotificationType.allCases.map(HapticEvent.notification)
         for service in services {
-            for event in events { service.prepare(event); service.play(event) }
+            for event in events {
+                service.prepare(event)
+                service.play(event)
+            }
         }
     }
 }
