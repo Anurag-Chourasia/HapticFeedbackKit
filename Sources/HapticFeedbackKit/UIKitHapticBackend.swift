@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import UIKit
 
 @MainActor
@@ -52,3 +53,4 @@ extension NotificationType {
         }
     }
 }
+#endif
