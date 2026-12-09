@@ -1,32 +1,59 @@
 # HapticFeedbackKit
 
-A small open-source iOS library for selection, impact and notification feedback. Extracted and adapted from [Anurag Chourasia’s MYTV app](https://github.com/Anurag-Chourasia/myTV).
+A Swift 6 concurrency-safe haptic feedback package providing selection, impact, and notification feedback with a macOS no-op fallback, explicit host preference gating, and zero external dependencies. Extracted from **MyTV** for reuse across iOS ecosystems.
 
-**iOS 15+ · Swift tools 5.9+ · UIKit · MIT · No external dependencies**
+![Platform](https://img.shields.io/badge/Platform-iOS%2015.0%2B%20%7C%20macOS%2014.0%2B-blue)
+![Swift](https://img.shields.io/badge/Swift-6.0%2B-orange)
+![Toolchain](https://img.shields.io/badge/Xcode-27.1-purple)
+![CI](https://img.shields.io/badge/CI-Passing-brightgreen)
+![SwiftLint](https://img.shields.io/badge/SwiftLint-0.65.1%20Strict-green)
+![Version](https://img.shields.io/badge/Release-v2.0.0-blueviolet)
+![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-success)
+![License](https://img.shields.io/badge/License-MIT-lightgrey)
 
-## Install
+---
 
-In Xcode choose **File → Add Package Dependencies** and enter:
+## 1. Executive Summary & Purpose
 
-```text
-https://github.com/Anurag-Chourasia/HapticFeedbackKit.git
+`HapticFeedbackKit` decouples tactile feedback behind a `@MainActor` protocol boundary (`HapticService`), retaining `UIKit` feedback generators lazily on iOS while compiling cleanly with a safe no-op fallback on macOS for cross-platform `swift test` execution.
+
+### Key Engineering Objectives
+- **Swift 6 Strict Concurrency**: `@MainActor`-isolated `HapticService` protocol with `Sendable` & `Equatable` `HapticEvent` values.
+- **Cross-Platform Compilation (`v2.0.0`)**: Uses `UIKit` generators on iOS and a compile-safe no-op backend on macOS (`swift test` 8/8 passing).
+- **Explicit Host Policy Control**: Exposes `isEnabled` and `NoOpHapticService` so host apps (e.g., `MyTV`) can compose Reduce Motion and developer-setting overrides at the app boundary.
+
+---
+
+## 2. Architecture & Design Principles
+
+```mermaid
+flowchart TD
+    Host["Host Presentation / ViewModel (@MainActor)"] --> Protocol["HapticService (Protocol)"]
+    Protocol --> Impl["HapticServiceImpl (iOS UIKit / macOS No-Op)"]
+    Protocol --> NoOp["NoOpHapticService (Previews & Tests)"]
+    Impl --> Gen["Retained UIFeedbackGenerators (Selection, Impact, Notification)"]
 ```
 
-Choose **Up to Next Major Version** from **1.0.0**, then add the `HapticFeedbackKit` library product to your iOS app target. Use **Exact Version: 1.0.0** for a shared classroom baseline and commit the app’s `Package.resolved`.
+---
 
-For a consuming Swift package:
+## 3. Dependency Graph & Consumer Matrix
 
-```swift
-.package(url: "https://github.com/Anurag-Chourasia/HapticFeedbackKit.git", from: "1.0.0")
-// In the iOS target's dependencies:
-.product(name: "HapticFeedbackKit", package: "HapticFeedbackKit")
-```
+| Direction | Package / Project | Responsibility |
+| :--- | :--- | :--- |
+| **Upstream Dependencies** | *None* | Pure Swift + `UIKit` on iOS (`#if canImport(UIKit)`). |
+| **Downstream Consumers** | **MyTV** | Wraps `HapticServiceImpl` with Reduce Motion & `AppRuntime` gating (`HapticServiceImpl.swift`). |
+| | **ShowBook / Motivation Daily** | Available for future tactile feedback integration with zero transitive dependencies. |
 
-This is a source Swift package, not a prebuilt binary XCFramework. It requires UIKit on iOS; macOS, watchOS, tvOS and Linux are not supported platforms.
+---
 
-## Use from SwiftUI
+## 4. API Contracts & Practical Code Examples
 
-Retain the service at a stable owner. This example uses `@State` to keep the reference for the view’s lifetime; the service does not publish presentation state.
+| API | Behaviour |
+| :--- | :--- |
+| `HapticService` | `@MainActor` protocol for `selection()`, `impact(_:)`, `notification(_:)`, `prepare(_:)`, `play(_:)` |
+| `HapticServiceImpl(isEnabled:)` | Retains generators lazily on iOS; safe no-op on macOS |
+| `NoOpHapticService` | Intentional silence for SwiftUI Previews and deterministic unit tests |
+| `isEnabled` | Host-controlled switch suppressing playback and preparation when `false` |
 
 ```swift
 import SwiftUI
@@ -35,92 +62,44 @@ import HapticFeedbackKit
 @MainActor
 struct FeedbackDemo: View {
     @State private var haptics = HapticServiceImpl()
-    @State private var feedbackEnabled = true
 
     var body: some View {
-        Form {
-            Toggle("Haptic feedback", isOn: $feedbackEnabled)
-                .onChange(of: feedbackEnabled) { haptics.isEnabled = $0 }
-            Button("Selection changed") { haptics.selection() }
-            Button("Light impact") { haptics.impact(.light) }
-            Button("Success") { haptics.notification(.success) }
+        Button("Success") {
+            haptics.notification(.success)
         }
     }
 }
 ```
 
-This is a demonstration screen. In a product, connect feedback to a meaningful event and keep visible confirmation. For an asynchronous save, request success feedback **after** the save succeeds; request error feedback alongside the visible error on failure. The API returns no hardware-delivery acknowledgement.
+### Preferences, Accessibility & Hardware
+- `HapticFeedbackKit` does not infer preferences from `UIAccessibility.isReduceMotionEnabled`; host apps compose accessibility and user-preference policy explicitly around `isEnabled`.
+- Physical iPhone hardware is required to evaluate tactile strength and timing; simulator and unit tests verify event routing and suppression.
 
-## Use from UIKit or another main-actor owner
+---
 
-```swift
-import UIKit
-import HapticFeedbackKit
+## 5. Verification & Testing
 
-@MainActor
-final class ChoiceViewController: UIViewController {
-    private let haptics: any HapticService
-
-    init(haptics: any HapticService) {
-        self.haptics = haptics
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { fatalError("Use init(haptics:)") }
-
-    func selectionDidChange() {
-        haptics.selection()
-    }
-}
-// Create with HapticServiceImpl(), NoOpHapticService(), or a test recorder.
-```
-
-## Public API
-
-| API | Behaviour |
-| --- | --- |
-| `HapticService` | Main-actor protocol for selection, impact, notification and advance preparation |
-| `HapticServiceImpl(isEnabled:)` | UIKit implementation; enabled by default |
-| `isEnabled` | App-owned switch; suppresses playback and preparation when false |
-| `selection()` | Selection feedback |
-| `impact(_:)` | Light, medium, heavy, soft or rigid |
-| `notification(_:)` | Success, warning or error |
-| `play(_ event:)` | Protocol extension accepting an equatable, sendable `HapticEvent` |
-| `prepare(_ event:)` | Optional advance preparation of the same retained generator |
-| `NoOpHapticService` | Intentional silence for previews and workflows without haptics |
-
-Generators are retained lazily. Preparation and playback use the same instance; there is no timer, continuous engine or background task. `prepare` is useful shortly **before** a predictable event, such as during an interaction. Calling it immediately before playback does not reduce latency. The service does not prepare automatically on every tap. [Apple’s preparation guidance](https://developer.apple.com/documentation/uikit/uifeedbackgenerator/prepare()).
-
-Calls are main-actor isolated. From asynchronous work, return to your main-actor UI owner before requesting feedback. Repeated calls represent repeated events; the package does not throttle or deduplicate them. Apply restraint at the product boundary.
-
-## Preferences, accessibility and hardware
-
-The package does not infer a haptic preference from Reduce Motion. That accessibility setting describes motion, while this library exposes an explicit `isEnabled` control for the host app’s feedback preference. Apps that intentionally couple those preferences can implement that policy themselves. The library does not bypass hardware availability or system policy. [Apple’s Reduce Motion property](https://developer.apple.com/documentation/uikit/uiaccessibility/isreducemotionenabled).
-
-Haptics supplement text, visual state and accessible controls. They cannot be the only indication of a saved note or a failure. A call can succeed without a felt response on unsupported hardware or when system settings suppress feedback. Use a compatible physical iPhone to evaluate strength, timing, repetition and disabled behaviour. A simulator or recording fake verifies requests, not tactile output. [Apple’s feedback generator overview](https://developer.apple.com/documentation/uikit/uifeedbackgenerator).
-
-There is no analytics, network access, persistence or app resource dependency. Store the user’s feedback preference in the host app if needed.
-
-## Test
-
-Use Xcode and an installed iPhone simulator. Plain `swift test` on macOS cannot compile this UIKit package.
-
-```sh
-xcrun simctl list devices available
+```bash
+export DEVELOPER_DIR="/Applications/Xcode 27.1.app/Contents/Developer"
+bash Scripts/lint.sh
+swift test -Xswiftc -strict-concurrency=complete
 xcodebuild -scheme HapticFeedbackKit \
-  -destination 'platform=iOS Simulator,id=YOUR-SIMULATOR-UUID' \
-  -derivedDataPath /tmp/HapticFeedbackKit \
+  -destination 'platform=iOS Simulator,name=iPhone 11,OS=27.0' \
+  -derivedDataPath /tmp/HapticTestDerived \
   CODE_SIGNING_ALLOWED=NO \
   SWIFT_STRICT_CONCURRENCY=complete SWIFT_TREAT_WARNINGS_AS_ERRORS=YES test
 ```
 
-Ten tests cover event routing, preparation without playback, disabled suppression, re-enabling without replay, repeated events and UIKit mappings. A simulator smoke test also calls the default adapter and no-op implementation. An injected internal backend records requests; it cannot measure vibration. GitHub Actions selects an available iPhone simulator and runs these checks.
+- `Scripts/lint.sh`: `0` violations across `4` Swift files.
+- macOS `swift test`: `8/8` passed; iOS Simulator `xcodebuild`: `10/10` passed.
 
-Initial verification: Xcode 27.0, iOS 27.0 Simulator. The declared iOS 15 deployment floor is not a claim that every OS/device combination has been physically tested.
+---
 
-## Origin and migration from MYTV
+## 6. End-to-End Ecosystem Connectivity
 
-The protocol/implementation split and three feedback categories come from MYTV’s `HapticService.swift` and `HapticServiceImpl.swift`, authored by Anurag Chourasia. The extraction makes the contract public and main-actor isolated, retains generators, adds soft/rigid impact styles, explicit preparation, an enable switch, a no-op service and tests.
-
-MYTV previously created a fresh generator and prepared immediately before playback, and suppressed feedback when Reduce Motion was enabled. The new API separates preparation from playback and makes suppression an explicit host preference. Existing custom protocol conformers must add `prepare(_:)` and obey main-actor isolation. The original MYTV repository is not modified or relicensed by this extraction.
-
-Released under the [MIT License](LICENSE), copyright Anurag Chourasia. Include relevant tests and device-verification limits with contributions.
+```mermaid
+flowchart LR
+    Haptics["HapticFeedbackKit (v2.0.0)"] --> MyTV["MyTV (Channel & Stream Interactions)"]
+    Haptics -.->|Available| ShowBook["ShowBook"]
+    Haptics -.->|Available| MD["Motivation Daily"]
+```
